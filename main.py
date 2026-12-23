@@ -8,6 +8,7 @@ from settings import (
     WIDTH, HEIGHT, FPS, TITLE, HIGHSCORE_FILE,
     ENEMY_SPAWN_MS, START_LIVES, SCORE_PER_ENEMY,
     WHITE, YELLOW, RED, HUD_SHADE, GAME_OVER_SHADE,
+    INVINCIBLE_MS,  # 추가: 무적 지속 시간
 )
 from entities import Background, Player, Enemy
 
@@ -67,6 +68,10 @@ class Game:
 
         self.score = 0
         self.lives = START_LIVES
+
+        # 추가: 무적 상태 초기화
+        self.invincible_until = 0
+
         self.game_over = False
 
         # 일시정지 상태 초기화
@@ -187,20 +192,32 @@ class Game:
 
         self.score += hit_count * SCORE_PER_ENEMY
 
-        # 플레이어와 적의 충돌 처리
+        # 추가: 현재 게임 시간 확인
+        now = pygame.time.get_ticks()
+
+        # 수정: 플레이어와 적의 충돌 처리
         collided_enemies = pygame.sprite.spritecollide(
             self.player, self.enemies, True
         )
-        self.lives -= len(collided_enemies)
+
+        # 무적 상태가 아닐 때만 목숨 감소
+        if collided_enemies and now >= self.invincible_until:
+            self.lives -= 1
+
+            # 충돌 직후 2초간 무적 상태 적용
+            self.invincible_until = now + INVINCIBLE_MS
 
         # 화면 아래로 지나간 적 제거
+        # 기존 목숨 감소 규칙 유지
         for enemy in list(self.enemies):
             if enemy.rect.top > HEIGHT:
                 enemy.kill()
                 self.lives -= 1
 
         # 목숨이 모두 소진되면 게임 종료
+        # 수정: 목숨이 음수가 되는 것을 방지
         if self.lives <= 0:
+            self.lives = 0
             self.end_game()
 
     def end_game(self):
@@ -229,7 +246,21 @@ class Game:
             pygame.display.flip()
             return
 
-        self.all_sprites.draw(self.screen)
+        # 추가: 현재 무적 상태 확인
+        now = pygame.time.get_ticks()
+        invincible = now < self.invincible_until
+
+        # 수정: 무적 상태에서 플레이어 깜빡임 효과
+        for sprite in self.all_sprites:
+            if (
+                sprite == self.player
+                and invincible
+                and not self.game_over
+                and (now // 100) % 2 == 0
+            ):
+                continue
+
+            self.screen.blit(sprite.image, sprite.rect)
 
         if self.game_over:
             self.screen.blit(self.dark_shade, (0, 0))
@@ -257,6 +288,20 @@ class Game:
         # 일시정지 화면 출력
         elif self.paused:
             self.draw_pause()
+
+        # 추가: 남은 무적 시간 표시
+        if invincible and not self.game_over:
+            remaining = (self.invincible_until - now) / 1000
+
+            self.draw_text(
+                f"SHIELD: {remaining:.1f}s",
+                self.font,
+                YELLOW,
+                midtop=(WIDTH // 2, 50)
+            )
+
+        if self.game_over:
+            self.draw_game_over()
 
         pygame.display.flip()
 
@@ -365,7 +410,6 @@ class Game:
 
     # ---------------- 게임 루프 ----------------
     def step(self):
-        """한 프레임: 입력 → 갱신 → 그리기."""
         self.handle_events()
         self.update()
         self.draw()
