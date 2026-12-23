@@ -76,6 +76,7 @@ class Game:
 
         # 일시정지 상태 초기화
         self.paused = False
+        self.pause_started_at = None
 
         # 적 생성 가능 시점 초기화
         self.next_spawn_time = 0
@@ -83,8 +84,19 @@ class Game:
     def toggle_pause(self):
         """일시정지 및 재개 상태와 적 생성 타이머를 관리한다."""
 
-        # 일시정지 상태 전환
-        self.paused = not self.paused
+        now = pygame.time.get_ticks()
+
+        # 일시정지 상태 전환 및 무적 시간 보존
+        if not self.paused:
+            self.pause_started_at = now
+            self.paused = True
+        else:
+            # 정지 시작 시 무적 상태였다면 정지한 시간만큼 종료 시점 연장
+            if self.invincible_until > self.pause_started_at:
+                self.invincible_until += now - self.pause_started_at
+
+            self.pause_started_at = None
+            self.paused = False
 
         # 기존 적 생성 타이머 중단
         pygame.time.set_timer(SPAWN_ENEMY, 0)
@@ -97,7 +109,7 @@ class Game:
 
             # 재개 시점부터 일정 시간이 지난 후 적 생성 허용
             self.next_spawn_time = (
-                pygame.time.get_ticks() + ENEMY_SPAWN_MS
+                now + ENEMY_SPAWN_MS
             )
 
             pygame.time.set_timer(
@@ -246,8 +258,11 @@ class Game:
             pygame.display.flip()
             return
 
-        # 추가: 현재 무적 상태 확인
-        now = pygame.time.get_ticks()
+        # 일시정지 중에는 무적 시간 표시와 깜빡임도 정지
+        now = (
+            self.pause_started_at if self.paused
+            else pygame.time.get_ticks()
+        )
         invincible = now < self.invincible_until
 
         # 수정: 무적 상태에서 플레이어 깜빡임 효과
@@ -282,13 +297,6 @@ class Game:
             topleft=(10, 10)
         )
 
-        if self.game_over:
-            self.draw_game_over()
-
-        # 일시정지 화면 출력
-        elif self.paused:
-            self.draw_pause()
-
         # 추가: 남은 무적 시간 표시
         if invincible and not self.game_over:
             remaining = (self.invincible_until - now) / 1000
@@ -300,8 +308,11 @@ class Game:
                 midtop=(WIDTH // 2, 50)
             )
 
+        # 게임 오버 또는 일시정지 화면은 한 번만 출력
         if self.game_over:
             self.draw_game_over()
+        elif self.paused:
+            self.draw_pause()
 
         pygame.display.flip()
 
